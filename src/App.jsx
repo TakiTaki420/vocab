@@ -9,8 +9,10 @@ import {
   today, currentMonth, monthKey, addMonths, monthLabel, daysInMonth, dayLabel, inMonth, totals, accountBalance, byCategory,
   budgetFor, budgetStatus, uid, num,
 } from "./lib.js";
+import { Money, TakaTank, Guilloche, CoinStack, Microprint, TakaMark, TakaDraw } from "./visuals.jsx";
+import { flyCoins, rainInto, stamp, burst, visible } from "./fx.js";
 
-const APP_NAME = "Simple Money";
+const APP_NAME = "Taka";
 
 const CAT_ICONS = {
   food: Utensils, groceries: ShoppingBasket, transport: Bus, bills: Receipt, home: HomeIcon, shopping: ShoppingBag,
@@ -49,7 +51,7 @@ export default function App() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
 
-  const fmt = useMemo(() => makeFormatter(state.settings.currency), [state.settings.currency]);
+  const fmt = useMemo(() => makeFormatter(state.settings.currency, state.settings.digits), [state.settings.currency, state.settings.digits]);
 
   const go = (id, filter = null) => {
     setTab(id);
@@ -90,6 +92,7 @@ export default function App() {
       run: () => {
         update((s) => ({ ...s, savings: [{ id: uid(), amount: suggest, note: inc.source ? `From ${inc.source}` : "From income", date: today() }, ...s.savings] }));
         notify(`${fmt(suggest)} moved to savings`);
+        flyCoins(visible("[data-fx=tank]") || visible("[data-fx-tab=income]"), visible("[data-fx=savings]") || visible("[data-fx-tab=savings]"), { count: 8 });
       },
     });
   };
@@ -110,7 +113,14 @@ export default function App() {
   const actions = { addExpense, addIncome, update, notify, remove, setEditing, go };
 
   if (!state.onboarded) {
-    return <Onboarding onDone={(s) => setState(s)} />;
+    return (
+      <Onboarding
+        onDone={(s) => {
+          setState(s);
+          window.scrollTo({ top: 0 });
+        }}
+      />
+    );
   }
 
   const view = {
@@ -126,9 +136,10 @@ export default function App() {
     <div className="shell">
       <aside className="sidebar">
         <Brand />
-        <nav className="side-nav" aria-label="Main">
+        <nav className="side-nav" aria-label="Main" style={{ "--idx": TABS.findIndex((t) => t.id === tab) }}>
+          <span className="side-indicator" aria-hidden="true" />
           {TABS.map((t) => (
-            <button key={t.id} className={`side-link ${tab === t.id ? "is-active" : ""}`} onClick={() => go(t.id)}>
+            <button key={t.id} data-fx-tab={t.id} className={`side-link ${tab === t.id ? "is-active" : ""}`} onClick={() => go(t.id)}>
               <t.icon size={18} aria-hidden /> {t.label}
             </button>
           ))}
@@ -145,6 +156,7 @@ export default function App() {
             <Settings size={20} />
           </button>
         </header>
+        <Microprint text="TAKA ৳ ০১২৩৪৫৬৭৮৯ ৳ SPEND · EARN · SAVE ৳ ১০০ ৳ ৫০০ ৳ ১০০০" />
 
         {state.isSample && (
           <div className="sample-banner">
@@ -167,9 +179,12 @@ export default function App() {
         </button>
       )}
 
-      <nav className="bottom-nav" aria-label="Main">
+      <nav className="bottom-nav" aria-label="Main" style={{ "--idx": TABS.findIndex((t) => t.id === tab) }}>
+        <span className="bn-indicator" aria-hidden="true">
+          <span>৳</span>
+        </span>
         {TABS.map((t) => (
-          <button key={t.id} className={`bn-item ${tab === t.id ? "is-active" : ""}`} onClick={() => go(t.id)} aria-current={tab === t.id ? "page" : undefined}>
+          <button key={t.id} data-fx-tab={t.id} className={`bn-item ${tab === t.id ? "is-active" : ""}`} onClick={() => go(t.id)} aria-current={tab === t.id ? "page" : undefined}>
             <t.icon size={20} aria-hidden />
             <span>{t.label}</span>
           </button>
@@ -207,11 +222,8 @@ export default function App() {
 function Brand() {
   return (
     <div className="brand">
-      <span className="brand-mark" aria-hidden>
-        <span />
-        <span />
-      </span>
-      {APP_NAME}
+      <TakaMark />
+      <span className="wordmark">{APP_NAME.toLowerCase()}</span>
     </div>
   );
 }
@@ -229,6 +241,8 @@ function QuickAdd({ state, fmt, actions, autoFocus, onAdded }) {
   const [error, setError] = useState("");
   const [ex, setEx] = useState(0);
   const inputRef = useRef(null);
+  const formRef = useRef(null);
+  const goRef = useRef(null);
 
   useEffect(() => {
     const t = setInterval(() => setEx((i) => (i + 1) % EXAMPLES.length), 3000);
@@ -247,10 +261,15 @@ function QuickAdd({ state, fmt, actions, autoFocus, onAdded }) {
       return;
     }
     const acc = accountId || null;
+    const stampOn = formRef.current?.closest(".hero-card, .modal") || formRef.current;
     if (mode === "income") {
       actions.addIncome({ amount: parsed.amount, source: parsed.note || "Income", date: parsed.date, accountId: acc });
+      stamp(stampOn, `RECEIVED ${fmt(parsed.amount)}`, "in");
+      rainInto(visible("[data-fx=tank]") || visible("[data-fx-tab=income]"));
     } else {
       actions.addExpense({ amount: parsed.amount, category, note: parsed.note || CATEGORY_BY_ID[category].name, date: parsed.date, accountId: acc });
+      stamp(stampOn, `PAID ${fmt(parsed.amount)}`, "paid");
+      flyCoins(goRef.current, visible("[data-fx=tank]") || visible("[data-fx-tab=spending]"), { count: Math.min(10, 3 + Math.round(Math.log10(parsed.amount + 1) * 1.5)), kind: "pink" });
     }
     setText("");
     setModeOverride(null);
@@ -261,7 +280,7 @@ function QuickAdd({ state, fmt, actions, autoFocus, onAdded }) {
   };
 
   return (
-    <form className="quick" onSubmit={submit}>
+    <form className="quick" onSubmit={submit} ref={formRef}>
       <div className="seg" role="radiogroup" aria-label="Type">
         <button type="button" role="radio" aria-checked={mode === "expense"} className={mode === "expense" ? "on" : ""} onClick={() => setModeOverride("expense")}>
           <ArrowUpRight size={15} aria-hidden /> Spent
@@ -290,7 +309,7 @@ function QuickAdd({ state, fmt, actions, autoFocus, onAdded }) {
           autoComplete="off"
           enterKeyHint="done"
         />
-        <button className="quick-go" type="submit" aria-label="Add" disabled={!has}>
+        <button className="quick-go" type="submit" aria-label="Add" disabled={!has} ref={goRef}>
           <CornerDownLeft size={18} />
         </button>
       </div>
@@ -300,7 +319,7 @@ function QuickAdd({ state, fmt, actions, autoFocus, onAdded }) {
         <div className="quick-preview">
           <div className="qp-line">
             <span className={`pill ${mode === "income" ? "pill-in" : ""}`}>{mode === "income" ? "Income" : "Expense"}</span>
-            <strong className="num">{parsed.amount ? fmt(parsed.amount) : `${fmt.symbol}?`}</strong>
+            {parsed.amount ? <Money value={parsed.amount} fmt={fmt} className="qp-amt" /> : <strong className="qp-amt">{fmt.symbol}?</strong>}
             <span className="muted">{parsed.note || (mode === "income" ? "Income" : CATEGORY_BY_ID[category].name)}</span>
             <span className="muted">· {dayLabel(parsed.date)}</span>
           </div>
@@ -352,16 +371,18 @@ function HomeView({ state, fmt, actions }) {
     <div className="stack">
       <section className="hero-card">
         <p className="eyebrow">{monthLabel(key)}</p>
-        <h1 className="h1">What did you spend?</h1>
+        <h1 className="h1 hero-q">
+          What did you <em>spend</em>?
+        </h1>
         <QuickAdd state={state} fmt={fmt} actions={actions} />
       </section>
 
-      <BudgetCard bud={bud} fmt={fmt} monthKeyStr={key} onOpen={() => actions.go("budget")} />
+      <BudgetCard bud={bud} fmt={fmt} monthKeyStr={key} onOpen={() => actions.go("budget")} serial={state.expenses.length + state.income.length} />
 
       <div className="tiles">
-        <Tile label="Spending money" value={fmt(t.available)} hint="Income minus spending and savings" onClick={() => actions.go("income")} negative={t.available < 0} />
-        <Tile label="Savings" value={fmt(t.saved)} hint="Kept apart from spending" onClick={() => actions.go("savings")} />
-        <Tile label="Income this month" value={fmt(monthIncome)} hint={`${inMonth(state.income, key).length} payment(s)`} onClick={() => actions.go("income")} />
+        <Tile label="Spending money" value={<Money value={t.available} fmt={fmt} />} hint="Income minus spending and savings" onClick={() => actions.go("income")} negative={t.available < 0} />
+        <Tile label="Savings" value={<Money value={t.saved} fmt={fmt} />} hint="Kept apart from spending" onClick={() => actions.go("savings")} kind="save" />
+        <Tile label="Income this month" value={<Money value={monthIncome} fmt={fmt} />} hint={`${inMonth(state.income, key).length} payment(s)`} onClick={() => actions.go("income")} kind="in" />
       </div>
 
       <section className="card">
@@ -403,35 +424,44 @@ function HomeView({ state, fmt, actions }) {
   );
 }
 
-function BudgetCard({ bud, fmt, monthKeyStr, onOpen, compact }) {
+function BudgetCard({ bud, fmt, monthKeyStr, onOpen, compact, serial = 0 }) {
   const status = budgetStatus(bud);
-  const pct = bud.total > 0 ? Math.min(100, (bud.spent / bud.total) * 100) : bud.spent > 0 ? 100 : 0;
+  const ratioLeft = bud.total > 0 ? Math.max(0, bud.left) / bud.total : 0;
   const isCurrent = monthKeyStr === currentMonth();
   const daysLeft = isCurrent ? daysInMonth(monthKeyStr) - new Date().getDate() + 1 : 0;
   const perDay = isCurrent && bud.left > 0 ? bud.left / daysLeft : 0;
   const statusText = { ok: "On track", close: "Close to limit", over: "Over budget", empty: "No budget yet" }[status];
+  const [y, m] = monthKeyStr.split("-");
+  const serialNo = `${fmt.digit(y.slice(2))}·${fmt.digit(m)}·${fmt.digit(String(serial).padStart(4, "0"))}`;
 
   return (
-    <section className={`card budget-card status-${status}`}>
-      <div className="card-head">
-        <h2 className="h2">{compact ? "This month's budget" : "Budget"}</h2>
-        <span className={`status-pill s-${status}`}>{statusText}</span>
+    <section className={`note-card status-${status}`}>
+      <Guilloche className="note-rosette spin-slow" />
+      <div className="note-top">
+        <span className="note-kicker">{compact ? "Budget note" : "This month's budget"}</span>
+        <span className="note-serial num">No. {serialNo}</span>
       </div>
-      <div className="budget-main">
-        <div>
+      <div className="note-body">
+        <TakaTank ratio={ratioLeft} status={status} label={`${Math.round(ratioLeft * 100)}% of the budget left`} />
+        <div className="note-info">
+          <span className={`status-pill s-${status}`}>{statusText}</span>
           <p className="label">{bud.left >= 0 ? "Left to spend" : "Overspent by"}</p>
-          <p className="big num">{fmt(Math.abs(bud.left))}</p>
+          <p className="big">
+            <Money value={Math.abs(bud.left)} fmt={fmt} />
+          </p>
+          <p className="note-pct num">
+            {fmt.digit(Math.round(ratioLeft * 100))}% <span>left</span>
+          </p>
+          {perDay > 0 && (
+            <p className="per-day">
+              <Money value={Math.floor(perDay)} fmt={fmt} className="mid" />
+              <span className="tiny muted">
+                {" "}
+                a day for {fmt.digit(daysLeft)} day{daysLeft === 1 ? "" : "s"}
+              </span>
+            </p>
+          )}
         </div>
-        {perDay > 0 && (
-          <div className="per-day">
-            <p className="label">Per day</p>
-            <p className="num mid">{fmt(Math.floor(perDay))}</p>
-            <p className="tiny muted">for {daysLeft} more day{daysLeft === 1 ? "" : "s"}</p>
-          </div>
-        )}
-      </div>
-      <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Budget used">
-        <span style={{ width: `${pct}%` }} />
       </div>
       <p className="meter-caption">
         <span className="num">{fmt(bud.spent)}</span> spent of <span className="num">{fmt(bud.total)}</span>
@@ -443,19 +473,19 @@ function BudgetCard({ bud, fmt, monthKeyStr, onOpen, compact }) {
           </span>
         )}
       </p>
-      {bud.mode === "percent" && bud.total === 0 && <p className="note">Your budget grows when you add income. Add a payment and part of it becomes this month's budget.</p>}
+      {bud.mode === "percent" && bud.total === 0 && <p className="note">Your budget grows when you add income. Add a payment and part of it pours into the ৳.</p>}
       {onOpen && (
         <button className="link-btn" onClick={onOpen}>
-          Change how the budget works
+          Change how the budget works →
         </button>
       )}
     </section>
   );
 }
 
-function Tile({ label, value, hint, onClick, negative }) {
+function Tile({ label, value, hint, onClick, negative, kind = "" }) {
   return (
-    <button className="tile" onClick={onClick}>
+    <button className={`tile tile-${kind}`} onClick={onClick}>
       <span className="label">{label}</span>
       <span className={`tile-value num ${negative ? "neg" : ""}`}>{value}</span>
       <span className="tiny muted">{hint}</span>
@@ -468,10 +498,10 @@ function CategoryBars({ cats, fmt, onPick }) {
   const max = cats[0]?.amount || 1;
   return (
     <ul className="cat-bars">
-      {cats.map((c) => {
+      {cats.map((c, i) => {
         const Icon = CAT_ICONS[c.id] || CircleDot;
         return (
-          <li key={c.id}>
+          <li key={c.id} style={{ "--i": i }}>
             <button className="cat-row" onClick={() => onPick?.(c.id)}>
               <span className="cat-icon" aria-hidden>
                 <Icon size={16} />
@@ -618,7 +648,9 @@ function SpendingView({ state, fmt, actions, filter, setFilter }) {
         <div className="sum-row">
           <div>
             <p className="label">{filter ? CATEGORY_BY_ID[filter].name : "Total spent"}</p>
-            <p className="big num">{fmt(total)}</p>
+            <p className="big">
+              <Money value={total} fmt={fmt} />
+            </p>
           </div>
           {!filter && bud.total > 0 && (
             <p className="muted right">
@@ -724,6 +756,8 @@ function IncomeView({ state, fmt, actions }) {
     e.preventDefault();
     if (amt <= 0) return setErr("Enter how much you got paid.");
     actions.addIncome({ amount: amt, source: source.trim() || "Income", date, accountId: accountId || null }, counts);
+    stamp(e.currentTarget, `RECEIVED ${fmt(amt)}`, "in");
+    rainInto(visible("[data-fx-tab=income]"), { count: 10 });
     setAmount("");
     setSource("");
     setErr("");
@@ -738,16 +772,22 @@ function IncomeView({ state, fmt, actions }) {
       <div className="tiles">
         <div className="tile static">
           <span className="label">This month</span>
-          <span className="tile-value num">{fmt(thisMonth)}</span>
+          <span className="tile-value">
+            <Money value={Math.round(thisMonth)} fmt={fmt} />
+          </span>
         </div>
         <div className="tile static">
           <span className="label">Monthly average</span>
-          <span className="tile-value num">{fmt(avg)}</span>
+          <span className="tile-value">
+            <Money value={Math.round(avg)} fmt={fmt} />
+          </span>
           <span className="tiny muted">last 6 months</span>
         </div>
         <div className="tile static">
           <span className="label">Best month</span>
-          <span className="tile-value num">{fmt(best)}</span>
+          <span className="tile-value">
+            <Money value={Math.round(best)} fmt={fmt} />
+          </span>
           <span className="tiny muted">last 6 months</span>
         </div>
       </div>
@@ -1015,6 +1055,9 @@ function SavingsView({ state, fmt, actions }) {
   const goal = num(state.settings.savingsGoal);
   const pct = goal > 0 ? Math.min(100, (t.saved / goal) * 100) : 0;
   const thisMonth = inMonth(state.savings, currentMonth()).reduce((a, x) => a + x.amount, 0);
+  const btnIn = useRef(null);
+  const btnOut = useRef(null);
+  const coins = goal > 0 ? Math.round((Math.min(t.saved, goal) / goal) * 14) : Math.min(14, Math.ceil(Math.log2(Math.max(1, t.saved / 1000) + 1) * 2));
 
   const move = (dir) => {
     const amt = num(amount);
@@ -1022,6 +1065,13 @@ function SavingsView({ state, fmt, actions }) {
     if (dir < 0 && amt > t.saved) return setErr(`You only have ${fmt(t.saved)} in savings.`);
     actions.update((s) => ({ ...s, savings: [{ id: uid(), amount: amt * dir, note: note.trim(), date: today() }, ...s.savings] }));
     actions.notify(dir > 0 ? `${fmt(amt)} moved to savings` : `${fmt(amt)} taken out of savings`);
+    const pot = visible("[data-fx=savings]");
+    if (dir > 0) {
+      flyCoins(btnIn.current, pot, { count: 9 });
+      if (goal > 0 && t.saved < goal && t.saved + amt >= goal) setTimeout(() => burst(pot, { count: 36 }), 900);
+    } else {
+      flyCoins(pot, btnOut.current, { count: 5, kind: "pink" });
+    }
     setAmount("");
     setNote("");
     setErr("");
@@ -1034,8 +1084,11 @@ function SavingsView({ state, fmt, actions }) {
       </div>
 
       <section className="card savings-hero">
+        <CoinStack count={t.saved > 0 ? Math.max(1, coins) : 0} />
         <p className="label">Saved so far</p>
-        <p className="huge num">{fmt(t.saved)}</p>
+        <p className="huge">
+          <Money value={t.saved} fmt={fmt} />
+        </p>
         <p className="muted small">
           {thisMonth !== 0 ? (
             <>
@@ -1099,10 +1152,10 @@ function SavingsView({ state, fmt, actions }) {
         )}
         {err && <p className="field-error">{err}</p>}
         <div className="btn-row">
-          <button className="btn primary" onClick={() => move(1)}>
+          <button className="btn primary" onClick={() => move(1)} ref={btnIn}>
             <ArrowDownLeft size={16} aria-hidden /> Put in savings
           </button>
-          <button className="btn" onClick={() => move(-1)}>
+          <button className="btn" onClick={() => move(-1)} ref={btnOut}>
             <ArrowUpRight size={16} aria-hidden /> Take out
           </button>
         </div>
@@ -1189,7 +1242,9 @@ function AccountsView({ state, fmt, actions }) {
           <div className="sum-row">
             <div>
               <p className="label">In all accounts</p>
-              <p className="big num">{fmt(total)}</p>
+              <p className="big">
+                <Money value={total} fmt={fmt} />
+              </p>
             </div>
           </div>
           <ul className="acc-list">
@@ -1388,7 +1443,7 @@ function SettingsModal({ state, setState, onClose, notify }) {
       const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
       const a = document.createElement("a");
       a.href = url;
-      a.download = `simple-money-${today()}.json`;
+      a.download = `taka-${today()}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
@@ -1412,7 +1467,7 @@ function SettingsModal({ state, setState, onClose, notify }) {
       notify("Backup restored");
       onClose();
     } catch {
-      setImportErr("That doesn't look like a Simple Money backup.");
+      setImportErr("That doesn't look like a Taka backup.");
     }
   };
 
@@ -1434,6 +1489,18 @@ function SettingsModal({ state, setState, onClose, notify }) {
           </Field>
         </div>
         <p className="muted small">Starting money counts toward “Spending money” on the home screen. Don't include savings.</p>
+        <Field label="Numbers" id="set-digits">
+          <div className="seg" role="radiogroup" id="set-digits">
+            {[
+              ["latin", "123"],
+              ["bangla", "১২৩"],
+            ].map(([v, l]) => (
+              <button key={v} type="button" role="radio" aria-checked={(s.digits || "latin") === v} className={(s.digits || "latin") === v ? "on" : ""} onClick={() => setS({ digits: v })}>
+                {l}
+              </button>
+            ))}
+          </div>
+        </Field>
 
         <hr />
         <h3 className="h3">Backup</h3>
@@ -1525,8 +1592,11 @@ function Onboarding({ onDone }) {
   return (
     <div className="onboard">
       <div className="onboard-card">
+        <TakaDraw />
         <Brand />
-        <h1 className="display">Know where your money goes. Without the homework.</h1>
+        <h1 className="display">
+          Every <span className="taka-inline">৳</span> has a story. Write it in one line.
+        </h1>
         <p className="muted">Type what you spend in one box. Add income whenever it comes in. Your budget keeps up.</p>
 
         <div className="form">

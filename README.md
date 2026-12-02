@@ -1,4 +1,4 @@
-# Simple Money (prototype)
+# Taka (prototype)
 
 A money tracker that stays simple, made for people with irregular income as well as salaried people.
 
@@ -29,3 +29,12 @@ A money tracker that stays simple, made for people with irregular income as well
 - `src/styles.css`: design tokens (light + dark) and layout.
 
 App name lives in `APP_NAME` at the top of `src/App.jsx`.
+
+## Look and motion
+
+Built around the ৳ sign, styled like a banknote:
+- `src/visuals.jsx`: the ৳ budget tank (liquid level = budget left), odometer numbers, guilloche rosette,
+  savings coin stack, microprint line, the ৳ that draws itself on the welcome screen.
+- `src/fx.js`: flying coins, coin rain for income, PAID / RECEIVED rubber stamps, coin burst when a savings goal is hit.
+- Settings has a 123 / ১২৩ switch to show all numbers in Bangla digits.
+- Everything respects the system "reduce motion" setting.

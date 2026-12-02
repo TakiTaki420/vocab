@@ -60,9 +60,11 @@ export const dayLabel = (iso) => {
 };
 
 // ---------- money ----------
-export function makeFormatter(code) {
+export const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
+export function makeFormatter(code, digits = "latin") {
   const cur = CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
-  const nf = new Intl.NumberFormat(cur.locale, { maximumFractionDigits: 2, minimumFractionDigits: 0 });
+  const locale = digits === "bangla" ? "bn-BD" : cur.locale;
+  const nf = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, minimumFractionDigits: 0 });
   const fmt = (n, { sign = false } = {}) => {
     const v = Math.round((Number(n) || 0) * 100) / 100;
     const s = `${cur.symbol}${nf.format(Math.abs(v))}`;
@@ -70,6 +72,8 @@ export function makeFormatter(code) {
     return sign && v > 0 ? `+${s}` : s;
   };
   fmt.symbol = cur.symbol;
+  fmt.bangla = digits === "bangla";
+  fmt.digit = (n) => (digits === "bangla" ? String(n).replace(/\d/g, (d) => BN_DIGITS[d]) : String(n));
   return fmt;
 }
 
@@ -97,6 +101,7 @@ export const defaultState = () => ({
       max: "",
     },
     savingsGoal: "",
+    digits: "latin",
   },
   expenses: [],
   income: [],
